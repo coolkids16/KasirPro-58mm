@@ -227,7 +227,6 @@ export async function exportFinancialReportPdf(data: FinancialReportData): Promi
           directory: Directory.Documents,
           recursive: true
         });
-        window.alert(`Laporan PDF berhasil disimpan di folder Dokumen/Downloads Android: ${filename}`);
       } catch (capErr) {
         console.warn('Filesystem.writeFile failed, falling back to blob trigger:', capErr);
         // Fallback to standard blob download in Webview
@@ -253,7 +252,7 @@ export async function exportFinancialReportPdf(data: FinancialReportData): Promi
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     console.error('Gagal mengunduh laporan PDF:', error);
-    window.alert('Laporan PDF gagal disimpan.');
+    throw error;
   }
 }
 

@@ -731,23 +731,27 @@ export const StrukScanStudio: React.FC<StrukScanStudioProps> = ({
       const TesseractModule = await import('tesseract.js');
       const Tesseract = TesseractModule.default || TesseractModule;
 
-      const result = await Tesseract.recognize(
-        processedBlob,
-        'eng',
-        {
+      const result = await (async () => {
+        const worker = await Tesseract.createWorker('eng', Tesseract.OEM.LSTM_ONLY, {
           logger: (m: any) => {
             if (m.status === 'recognizing text') {
               const pct = Math.round(m.progress * 100);
               setOcrProgressMsg(`Memindai Teks OCR... (${pct}%)`);
             }
-          },
-          // OCR Engine Configuration for receipt accuracy
-          tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, // PSM 6: single uniform block of text
-          tessedit_ocr_engine_mode: Tesseract.OEM.LSTM_ONLY, // OEM 1: neural net LSTM engine
-          tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,:-/()Rp%',
-          preserve_interword_spaces: '1'
+          }
+        });
+
+        try {
+          await worker.setParameters({
+            tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK,
+            tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,:-/()Rp%',
+            preserve_interword_spaces: '1'
+          });
+          return await worker.recognize(processedBlob);
+        } finally {
+          await worker.terminate();
         }
-      );
+      })();
 
       const rawText = result.data.text || '';
       if (!rawText.trim()) {
@@ -1411,12 +1415,6 @@ export const StrukScanStudio: React.FC<StrukScanStudioProps> = ({
                 ref={previewImageRef}
                 src={pendingFile.previewUrl} 
                 alt="Preview struk"
-                style={{ 
-                  transform: `scale(${imageScale})`,
-                  maxHeight: '100%',
-                  maxWidth: '100%',
-                  filter: imageFilter === 'grayscale' ? 'grayscale(100%)' : imageFilter === 'invert' ? 'invert(100%) grayscale(100%)' : imageFilter === 'sepia' ? 'sepia(100%)' : 'none'
-                }}
                 className="transition-transform duration-200"
                 onMouseDown={handleMouseDownCrop}
                 onMouseMove={handleMouseMoveCrop}

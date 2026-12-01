@@ -26,12 +26,14 @@ import { auth, saveSavingsToFirestore, updateSavingsInFirestore, deleteSavingsFr
 import { TabunganRecord, TabunganMutation, StoreSettings } from '../types';
 import { getLocalDateString } from '../utils/timezone';
 import { DatePicker } from './DatePicker';
+import { useAndroidMoneyKeypad } from '../hooks/useAndroidMoneyKeypad';
 
 interface TabunganProps {
   savings: TabunganRecord[];
   onRefresh: () => void;
   settings: StoreSettings;
   storeId?: string | null;
+  isAndroidApp: boolean;
   sounds: {
     playScanBeep: () => void;
     playSuccess: () => void;
@@ -43,8 +45,10 @@ export const Tabungan: React.FC<TabunganProps> = ({
   onRefresh,
   settings,
   storeId,
+  isAndroidApp,
   sounds
 }) => {
+  const { registerInput: registerMoneyInput, keypad: moneyKeypad, inputProps: moneyInputProps } = useAndroidMoneyKeypad(isAndroidApp);
   // Navigation State
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | number | null>(null);
 
@@ -668,10 +672,11 @@ export const Tabungan: React.FC<TabunganProps> = ({
               <div>
                 <label className="text-xs text-slate-500 mb-1 block">Setoran Awal (Rp)</label>
                 <input
-                  type="number"
                   min="0"
                   value={formInitialDeposit}
                   onChange={(e) => setFormInitialDeposit(e.target.value)}
+                  onFocus={event => registerMoneyInput(update => setFormInitialDeposit(update), event.currentTarget)}
+                  {...moneyInputProps}
                   placeholder="0"
                   className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
@@ -727,11 +732,12 @@ export const Tabungan: React.FC<TabunganProps> = ({
               <div>
                 <label className="text-xs text-slate-500 mb-1 block">Nominal Setoran (Rp) *</label>
                 <input
-                  type="number"
                   min="1"
                   required
                   value={trxAmount}
                   onChange={(e) => setTrxAmount(e.target.value)}
+                  onFocus={event => registerMoneyInput(update => setTrxAmount(update), event.currentTarget)}
+                  {...moneyInputProps}
                   placeholder="50000"
                   className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
@@ -789,12 +795,13 @@ export const Tabungan: React.FC<TabunganProps> = ({
                   Nominal Penarikan (Rp) * (Maks: Rp {formatRupiah(selectedCustomer?.totalBalance || 0)})
                 </label>
                 <input
-                  type="number"
                   min="1"
                   max={selectedCustomer?.totalBalance || 0}
                   required
                   value={trxAmount}
                   onChange={(e) => setTrxAmount(e.target.value)}
+                  onFocus={event => registerMoneyInput(update => setTrxAmount(update), event.currentTarget)}
+                  {...moneyInputProps}
                   placeholder="50000"
                   className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
                 />
@@ -863,6 +870,7 @@ export const Tabungan: React.FC<TabunganProps> = ({
           </div>
         </div>
       )}
+      {moneyKeypad}
     </div>
   );
 };

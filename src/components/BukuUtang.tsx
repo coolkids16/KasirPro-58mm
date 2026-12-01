@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Search, 
   Plus, 
@@ -27,12 +28,14 @@ import { auth, saveDebtToFirestore, updateDebtInFirestore, deleteDebtFromFiresto
 import { CustomerDebt, DebtPayment, DebtMutation, StoreSettings } from '../types';
 import { DatePicker } from './DatePicker';
 import { getLocalDateString, getLocalYesterdayDateString } from '../utils/timezone';
+import { useAndroidMoneyKeypad } from '../hooks/useAndroidMoneyKeypad';
 
 interface BukuUtangProps {
   debts: CustomerDebt[];
   onRefresh: () => void;
   settings: StoreSettings;
   storeId?: string | null;
+  isAndroidApp: boolean;
   sounds: {
     playScanBeep: () => void;
     playSuccess: () => void;
@@ -44,8 +47,10 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
   onRefresh,
   settings,
   storeId,
+  isAndroidApp,
   sounds
 }) => {
+  const { registerInput: registerMoneyInput, keypad: moneyKeypad, inputProps: moneyInputProps } = useAndroidMoneyKeypad(isAndroidApp);
   // Navigation State: null = List View, object = Detail Ledger View
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | number | null>(null);
 
@@ -905,7 +910,7 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
     const isDue = !isPaid && selectedCustomer.dueDate && selectedCustomer.dueDate <= metrics.todayStr;
 
     return (
-      <div className="space-y-5 pb-28 animate-in fade-in duration-200">
+      <div className="space-y-5 pb-28">
         {/* Toast Notification */}
         {toastMessage && (
           <div className="fixed top-5 right-5 z-50 bg-slate-900 border border-emerald-500/50 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3">
@@ -977,21 +982,21 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
         </div>
 
         {/* Big Balance & Quick Payoff Card */}
-        <div className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-5 rounded-3xl shadow-lg">
+        <div className="bg-white border border-slate-200 p-5 rounded-3xl">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
                 Total Sisa Utang Aktif
               </span>
               <div className={`text-xl sm:text-2xl lg:text-3xl font-black font-mono tracking-tight ${
-                isPaid ? 'text-emerald-400' : 'text-rose-400'
+                isPaid ? 'text-emerald-700' : 'text-rose-600'
               }`}>
                 Rp {formatRupiah(selectedCustomer.remainingAmount)}
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1">
-                <span>Diberikan: <strong className="text-white font-mono">Rp {formatRupiah(selectedCustomer.totalAmount)}</strong></span>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
+                <span>Diberikan: <strong className="text-slate-900 font-mono">Rp {formatRupiah(selectedCustomer.totalAmount)}</strong></span>
                 <span>•</span>
-                <span>Sudah Diterima: <strong className="text-emerald-400 font-mono">Rp {formatRupiah(selectedCustomer.paidAmount)}</strong></span>
+                <span>Sudah Diterima: <strong className="text-emerald-700 font-mono">Rp {formatRupiah(selectedCustomer.paidAmount)}</strong></span>
               </div>
             </div>
 
@@ -1111,7 +1116,7 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
               return (
                 <div 
                   key={mut.id}
-                  className="grid grid-cols-12 px-4 py-3.5 text-xs items-center hover:bg-slate-850/40 transition"
+                  className="grid grid-cols-12 px-4 py-3.5 text-xs items-center"
                 >
                   {/* Info Date & Note */}
                   <div className="col-span-6 sm:col-span-5 pr-2">
@@ -1210,13 +1215,14 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
                 <label className="block text-xs text-slate-300">
                   Nominal transaksi ini (Rp)
                   <input
-                    type="number"
                     min="1"
                     step="1"
                     required
                     autoFocus
                     value={editMutationAmount}
                     onChange={event => setEditMutationAmount(event.target.value)}
+                    onFocus={event => registerMoneyInput(update => setEditMutationAmount(update), event.currentTarget)}
+                    {...moneyInputProps}
                     className="mt-1 w-full px-3 py-2.5 bg-slate-950 border border-emerald-500/50 rounded-xl text-white font-mono font-bold focus:outline-none focus:border-emerald-400"
                   />
                 </label>
@@ -1249,8 +1255,9 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
         {/* =========================================================================
             FIXED BOTTOM DOCK: TWO BIG ACTION BUTTONS (BERIKAN & TERIMA)
             ========================================================================= */}
-        <div className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950 border-t border-slate-800 p-3 sm:p-4 shadow-md">
-          <div className="max-w-4xl mx-auto grid grid-cols-2 gap-3">
+        {createPortal(
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950 border-t border-slate-800 p-3 sm:p-4 shadow-md">
+            <div className="max-w-4xl mx-auto grid grid-cols-2 gap-3">
             {/* Tombol Merah: Berikan (Tambah Utang) */}
             <button
               onClick={() => {
@@ -1276,8 +1283,10 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
               <ArrowDownLeft className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               <span>Terima (Bayar / Cicil)</span>
             </button>
-          </div>
-        </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
         {/* Modal: "Berikan" (Tambah Utang Baru Pada Pelanggan Ini) */}
         {isGiveModalOpen && (
@@ -1307,13 +1316,14 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
                     Jumlah Nominal Utang (Rp) *
                   </label>
                   <input
-                    type="number"
                     required
-                    autoFocus
                     min={1}
                     placeholder="Contoh: 50000"
                     value={giveAmount}
                     onChange={e => setGiveAmount(e.target.value)}
+                    onPointerDown={event => registerMoneyInput(update => setGiveAmount(update), event.currentTarget)}
+                    onFocus={event => registerMoneyInput(update => setGiveAmount(update), event.currentTarget)}
+                    {...moneyInputProps}
                     className="w-full px-3 py-2.5 bg-slate-950 border border-rose-500/60 rounded-xl text-rose-400 font-mono font-bold text-base focus:outline-none"
                   />
                 </div>
@@ -1437,13 +1447,14 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
                     Jumlah Nominal Diterima (Rp) *
                   </label>
                   <input
-                    type="number"
                     required
-                    autoFocus
                     min={1}
                     placeholder="Contoh: 25000"
                     value={takeAmount}
                     onChange={e => setTakeAmount(e.target.value)}
+                    onPointerDown={event => registerMoneyInput(update => setTakeAmount(update), event.currentTarget)}
+                    onFocus={event => registerMoneyInput(update => setTakeAmount(update), event.currentTarget)}
+                    {...moneyInputProps}
                     className="w-full px-3 py-2.5 bg-slate-950 border border-emerald-500/60 rounded-xl text-emerald-400 font-mono font-bold text-base focus:outline-none"
                   />
                 </div>
@@ -1773,6 +1784,7 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
             </div>
           </div>
         )}
+        {moneyKeypad}
       </div>
     );
   }
@@ -2102,12 +2114,13 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
                   Nominal Utang (Rp) *
                 </label>
                 <input
-                  type="number"
                   required
                   min={1}
                   placeholder="Contoh: 75000"
                   value={formAmount}
                   onChange={e => setFormAmount(e.target.value)}
+                  onFocus={event => registerMoneyInput(update => setFormAmount(update), event.currentTarget)}
+                  {...moneyInputProps}
                   className="w-full px-3 py-2.5 bg-slate-950 border border-emerald-500/60 rounded-xl text-emerald-400 font-mono font-bold text-base focus:outline-none"
                 />
               </div>
@@ -2198,6 +2211,7 @@ export const BukuUtang: React.FC<BukuUtangProps> = ({
           </div>
         </div>
       )}
+      {moneyKeypad}
     </div>
   );
 };

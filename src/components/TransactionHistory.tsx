@@ -48,6 +48,9 @@ const HISTORY_PERIOD_LABELS: Record<HistoryPeriod, string> = {
   custom: 'Rentang Kustom'
 };
 
+const getTransactionPaymentStatus = (transaction: Transaction): 'lunas' | 'belum_lunas' =>
+  transaction.paidAmount < transaction.total ? 'belum_lunas' : 'lunas';
+
 export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
   settings,
   transactions,
@@ -57,7 +60,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
-  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('this_month');
+  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('today');
   const [customStartDate, setCustomStartDate] = useState(() => {
     const date = new Date();
     date.setDate(date.getDate() - 6);
@@ -306,11 +309,113 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
         </div>
       </div>
 
+      {/* Selected Transaction Summary Card */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+        <div>
+          <h4 className="font-bold text-white text-sm pb-3 border-b border-slate-800 flex items-center justify-between">
+            <span>Detail Transaksi</span>
+            {selectedTx && (
+              <span className="font-mono text-xs text-emerald-400">#{selectedTx.invoiceNumber}</span>
+            )}
+          </h4>
+
+          {selectedTx ? (
+            <div className="mt-4 space-y-3 text-xs">
+              <div className="flex justify-between text-slate-400">
+                <span>Waktu Transaksi</span>
+                <span className="text-white font-mono">
+                  {formatTransactionDetailDateTime(selectedTx.timestamp, settings?.timezone)}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Kasir Bertugas</span>
+                <span className="text-white">{selectedTx.cashierName}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Metode Pembayaran</span>
+                <span className="text-white uppercase font-bold">{selectedTx.paymentMethod}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Status Pembayaran</span>
+                <span className={`font-bold ${getTransactionPaymentStatus(selectedTx) === 'lunas' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {getTransactionPaymentStatus(selectedTx) === 'lunas' ? 'Lunas' : 'Belum Lunas'}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <div className="text-slate-400 font-semibold mb-2">Item Belanja ({selectedTx.items.length}):</div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {selectedTx.items.map((item, i) => (
+                    <div key={i} className="flex justify-between text-[11px] bg-slate-950 p-2 rounded-lg">
+                      <div>
+                        <div className="text-white font-medium">{item.product.name}</div>
+                        <div className="text-slate-500">{item.quantity} x Rp {formatRupiah(item.product.price)}</div>
+                      </div>
+                      <div className="font-bold text-slate-200">
+                        Rp {formatRupiah(item.quantity * item.product.price)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-800 space-y-1">
+                <div className="flex justify-between text-slate-400">
+                  <span>Subtotal</span>
+                  <span>Rp {formatRupiah(selectedTx.subtotal)}</span>
+                </div>
+                {selectedTx.discount > 0 && (
+                  <div className="flex justify-between text-rose-400">
+                    <span>Diskon</span>
+                    <span>-Rp {formatRupiah(selectedTx.discount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold text-emerald-400 pt-1 border-t border-slate-800">
+                  <span>Total Pembayaran</span>
+                  <span>Rp {formatRupiah(selectedTx.total)}</span>
+                </div>
+                <div className="flex justify-between text-slate-400 text-[11px]">
+                  <span>Nominal Diterima</span>
+                  <span>Rp {formatRupiah(selectedTx.paidAmount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-400 text-[11px]">
+                  <span>Kembalian</span>
+                  <span className="text-slate-200">Rp {formatRupiah(selectedTx.changeAmount)}</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="py-16 text-center text-slate-500 text-xs">
+              Klik salah satu baris transaksi untuk melihat rincian item & kalkulasi.
+            </div>
+          )}
+        </div>
+
+        {selectedTx && (
+          <div className="mt-6 pt-3 border-t border-slate-800 flex items-center gap-2">
+            <button
+              onClick={() => onSelectTransactionToPrint(selectedTx)}
+              className="w-full sm:w-auto flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition"
+            >
+              <Printer className="w-4 h-4" />
+              Cetak Struk 58mm
+            </button>
+            <button
+              onClick={() => setTxToDelete(selectedTx)}
+              className="p-2.5 bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white rounded-xl text-xs transition"
+              title="Hapus transaksi ini"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Transactions Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div className="w-full overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase text-[10px] tracking-wider">
+        <div className="max-h-[60vh] overflow-auto overscroll-contain">
+          <table className="w-full min-w-[640px] text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase text-[10px] tracking-wider">
               <tr>
                 <th className="py-3.5 px-4">Invoice</th>
                 <th className="py-3.5 px-4">
@@ -352,6 +457,9 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
                           {tx.paymentMethod === 'transfer' ? <CreditCard className="w-3 h-3 text-indigo-400" /> : null}
                           {tx.paymentMethod}
                         </span>
+                        <div className={`mt-1 text-[10px] font-semibold ${getTransactionPaymentStatus(tx) === 'lunas' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {getTransactionPaymentStatus(tx) === 'lunas' ? 'Lunas' : 'Belum Lunas'}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-bold text-white">
                         Rp {formatRupiah(tx.total)}
@@ -397,102 +505,6 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({
               </tbody>
             </table>
           </div>
-        </div>
-
-      {/* Selected Transaction Summary Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
-          <div>
-            <h4 className="font-bold text-white text-sm pb-3 border-b border-slate-800 flex items-center justify-between">
-              <span>Detail Transaksi</span>
-              {selectedTx && (
-                <span className="font-mono text-xs text-emerald-400">#{selectedTx.invoiceNumber}</span>
-              )}
-            </h4>
-
-            {selectedTx ? (
-              <div className="mt-4 space-y-3 text-xs">
-                <div className="flex justify-between text-slate-400">
-                  <span>Waktu Transaksi</span>
-                  <span className="text-white font-mono">
-                    {formatTransactionDetailDateTime(selectedTx.timestamp, settings?.timezone)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>Kasir Bertugas</span>
-                  <span className="text-white">{selectedTx.cashierName}</span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>Metode Pembayaran</span>
-                  <span className="text-white uppercase font-bold">{selectedTx.paymentMethod}</span>
-                </div>
-
-                <div className="pt-2 border-t border-slate-800">
-                  <div className="text-slate-400 font-semibold mb-2">Item Belanja ({selectedTx.items.length}):</div>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    {selectedTx.items.map((item, i) => (
-                      <div key={i} className="flex justify-between text-[11px] bg-slate-950 p-2 rounded-lg">
-                        <div>
-                          <div className="text-white font-medium">{item.product.name}</div>
-                          <div className="text-slate-500">{item.quantity} x Rp {formatRupiah(item.product.price)}</div>
-                        </div>
-                        <div className="font-bold text-slate-200">
-                          Rp {formatRupiah(item.quantity * item.product.price)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-800 space-y-1">
-                  <div className="flex justify-between text-slate-400">
-                    <span>Subtotal</span>
-                    <span>Rp {formatRupiah(selectedTx.subtotal)}</span>
-                  </div>
-                  {selectedTx.discount > 0 && (
-                    <div className="flex justify-between text-rose-400">
-                      <span>Diskon</span>
-                      <span>-Rp {formatRupiah(selectedTx.discount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-sm font-bold text-emerald-400 pt-1 border-t border-slate-800">
-                    <span>Total Pembayaran</span>
-                    <span>Rp {formatRupiah(selectedTx.total)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[11px]">
-                    <span>Nominal Diterima</span>
-                    <span>Rp {formatRupiah(selectedTx.paidAmount)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[11px]">
-                    <span>Kembalian</span>
-                    <span className="text-slate-200">Rp {formatRupiah(selectedTx.changeAmount)}</span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="py-16 text-center text-slate-500 text-xs">
-                Klik salah satu baris transaksi untuk melihat rincian item & kalkulasi.
-              </div>
-            )}
-          </div>
-
-          {selectedTx && (
-            <div className="mt-6 pt-3 border-t border-slate-800 flex items-center gap-2">
-              <button
-                onClick={() => onSelectTransactionToPrint(selectedTx)}
-                className="w-full sm:w-auto flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition"
-              >
-                <Printer className="w-4 h-4" />
-                Cetak Struk 58mm
-              </button>
-              <button
-                onClick={() => setTxToDelete(selectedTx)}
-                className="p-2.5 bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white rounded-xl text-xs transition"
-                title="Hapus transaksi ini"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          )}
         </div>
 
       {/* IN-APP CONFIRMATION MODAL: DELETE SINGLE TRANSACTION */}

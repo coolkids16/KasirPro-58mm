@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Search, 
   Trash2, 
@@ -23,6 +23,7 @@ import { auth, saveDebtToFirestore, updateDebtInFirestore, saveTransactionToFire
 import { formatRupiah } from '../utils/escpos';
 import { useHardwareBarcodeScanner } from '../hooks/useHardwareBarcodeScanner';
 import { CameraBarcodeScannerModal } from './CameraBarcodeScannerModal';
+import { useAndroidMoneyKeypad } from '../hooks/useAndroidMoneyKeypad';
 
 /**
  * Generate a 100% unique, collision-proof invoice number.
@@ -51,6 +52,7 @@ interface PosScreenProps {
   onTransactionComplete: (transaction: Transaction) => void;
   onRefreshProducts: () => void;
   storeId?: string | null;
+  runtimeEnv?: 'tauri' | 'capacitor' | 'browser';
 }
 
 export const PosScreen: React.FC<PosScreenProps> = ({
@@ -58,7 +60,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   settings,
   onTransactionComplete,
   onRefreshProducts,
-  storeId
+  storeId,
+  runtimeEnv
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -84,7 +87,31 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   const [showDiscountInput, setShowDiscountInput] = useState<boolean>(false);
   const [itemNoteModal, setItemNoteModal] = useState<{ index: number; text: string } | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const processingRef = useRef(false);
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState<boolean>(false);
+  const cashInputStringRef = useRef('');
+  const initialPaymentStringRef = useRef('');
+  const discountAmountRef = useRef(0);
+  const isAndroidApp = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const { registerInput: registerMoneyInput, keypad: moneyKeypad, inputProps: moneyInputProps } = useAndroidMoneyKeypad(isAndroidApp);
+
+  const updateCashInput = (value: string) => {
+    cashInputStringRef.current = value;
+    setCashInputString(value);
+    setCashGiven(Number(value) || 0);
+  };
+
+  const updateInitialPaymentInput = (value: string) => {
+    initialPaymentStringRef.current = value;
+    setInitialPaymentString(value);
+    setInitialPayment(Number(value) || 0);
+  };
+
+  const updateDiscountAmount = (value: string) => {
+    const amount = Math.max(0, Number(value) || 0);
+    discountAmountRef.current = amount;
+    setDiscountAmount(amount);
+  };
 
   useEffect(() => {
     try {
@@ -252,10 +279,10 @@ export const PosScreen: React.FC<PosScreenProps> = ({
   const clearCart = () => {
     setCart([]);
     setCashGiven(0);
-    setCashInputString('');
+    updateCashInput('');
     setInitialPayment(0);
-    setInitialPaymentString('');
-    setDiscountAmount(0);
+    updateInitialPaymentInput('');
+    updateDiscountAmount('0');
     setPaymentStatus('lunas');
     setSelectedCustomer('');
     setManualCustomerName('');
@@ -263,27 +290,24 @@ export const PosScreen: React.FC<PosScreenProps> = ({
 
   // Quick denomination helper
   const handleQuickCash = (amount: number) => {
-    setCashGiven(amount);
-    setCashInputString(amount.toString());
+    updateCashInput(amount.toString());
   };
 
   // When changing payment method
   const handleSelectPaymentMethod = (method: PaymentMethod) => {
     setPaymentMethod(method);
     if (method !== 'cash') {
-      setCashGiven(grandTotal);
-      setCashInputString(grandTotal.toString());
+      updateCashInput(grandTotal.toString());
     } else {
       if (cashGiven === 0) {
-        setCashGiven(grandTotal);
-        setCashInputString(grandTotal.toString());
+        updateCashInput(grandTotal.toString());
       }
     }
   };
 
   // Complete checkout & process transaction
   const handleCheckout = async () => {
-    if (cart.length === 0 || isProcessing) return;
+    if (cart.length === 0 || isProcessing || processingRef.current) return;
 
     if (paymentStatus === 'lunas' && paymentMethod === 'cash' && cashGiven < grandTotal) {
       alert(`Uang pembayaran kurang! Total belanja: Rp ${formatRupiah(grandTotal)}, Uang diterima: Rp ${formatRupiah(cashGiven)}`);
@@ -300,13 +324,11 @@ export const PosScreen: React.FC<PosScreenProps> = ({
       return;
     }
 
+    processingRef.current = true;
     setIsProcessing(true);
 
     try {
       const invoiceNumber = generateUniqueInvoiceNumber();
-      
-      // For belum_lunas: use initialPayment (DP) as the paid amount
-      // For lunas: use cashGiven for cash, grandTotal for other methods
       const paid = paymentStatus === 'belum_lunas'
         ? Math.min(initialPayment, grandTotal)
         : (paymentMethod === 'cash' ? cashGiven : grandTotal);
@@ -314,8 +336,8 @@ export const PosScreen: React.FC<PosScreenProps> = ({
       const remainingDebt = Math.max(0, grandTotal - paid);
 
       const totalCost = cart.reduce((sum, item) => {
-        const itemCost = item.product.costPrice !== undefined 
-          ? Number(item.product.costPrice) 
+        const itemCost = item.product.costPrice !== undefined
+          ? Number(item.product.costPrice)
           : (item.product.modal !== undefined ? Number(item.product.modal) : (item.product.purchase_price !== undefined ? Number(item.product.purchase_price) : 0));
         return sum + (itemCost * item.quantity);
       }, 0);
@@ -337,127 +359,148 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         paymentMethod,
         paymentStatus: remainingDebt > 0 ? 'belum_lunas' : 'lunas',
         customerName: remainingDebt > 0 && paymentStatus === 'belum_lunas' ? customerName : undefined,
-        cashierName: settings.cashierName
+        cashierName: settings.cashierName,
+        syncPending: auth.currentUser ? true : true
       };
 
-      // 1. Save transaction in Dexie IndexedDB
-      const txId = await db.transactions.add(newTransaction);
-      newTransaction.id = txId;
+      let debtCloudSync: (() => Promise<void>) | null = null;
 
-      if (paymentStatus === 'belum_lunas' && remainingDebt > 0) {
-        const timestamp = Date.now();
-        const note = `Transaksi kasir ${invoiceNumber}`;
-        const giveMutation: DebtMutation = {
-          id: `mut-${timestamp}`,
-          type: 'give',
-          amount: grandTotal,
-          note,
-          timestamp,
-          dateString: new Date(timestamp).toISOString().slice(0, 10)
-        };
-        const payments: DebtPayment[] = paid > 0 ? [{
-          id: `dp-${timestamp}`,
-          amount: paid,
-          timestamp,
-          note: `Pembayaran awal transaksi ${invoiceNumber}`
-        }] : [];
-        const takeMutation: DebtMutation | null = paid > 0 ? {
-          id: `mut-pay-${timestamp}`,
-          type: 'take',
-          amount: paid,
-          note: `Pembayaran awal transaksi ${invoiceNumber}`,
-          timestamp,
-          dateString: new Date(timestamp).toISOString().slice(0, 10)
-        } : null;
-        const existingDebt = debts.find(debt => debt.customerName.trim().toLowerCase() === customerName.toLowerCase());
+      await db.transaction('rw', db.transactions, db.products, db.debts, async () => {
+        const txId = await db.transactions.add(newTransaction);
+        newTransaction.id = txId;
 
-        if (existingDebt?.id) {
-          const newTotal = existingDebt.totalAmount + grandTotal;
-          const newPaid = existingDebt.paidAmount + paid;
-          const updatedDebt: Partial<CustomerDebt> = {
-            totalAmount: newTotal,
-            paidAmount: newPaid,
-            remainingAmount: Math.max(0, newTotal - newPaid),
-            status: newTotal - newPaid <= 0 ? 'lunas' : (newPaid > 0 ? 'cicilan' : 'belum_lunas'),
-            description: `${existingDebt.description}, ${note}`,
-            payments: [...(existingDebt.payments || []), ...payments],
-            mutations: [...(existingDebt.mutations || []), giveMutation, ...(takeMutation ? [takeMutation] : [])],
-            updatedAt: timestamp
-          };
-          await db.debts.update(existingDebt.id, updatedDebt);
-          if (auth.currentUser) {
-            await updateDebtInFirestore(existingDebt.firestoreId || existingDebt.id, updatedDebt, existingDebt.createdAt);
-          }
-        } else {
-          const newDebt: CustomerDebt = {
-            customerName,
-            description: note,
-            totalAmount: grandTotal,
-            paidAmount: paid,
-            remainingAmount: remainingDebt,
-            status: paid > 0 ? 'cicilan' : 'belum_lunas',
-            debtCategory: 'pelanggan',
-            createdAt: timestamp,
-            updatedAt: timestamp,
-            payments,
-            mutations: [giveMutation, ...(takeMutation ? [takeMutation] : [])],
-            storeId: storeId || undefined
-          };
-          const debtId = await db.debts.add(newDebt);
-          newDebt.id = debtId;
-          if (auth.currentUser) {
-            const firestoreId = await saveDebtToFirestore(newDebt, storeId || undefined);
-            if (firestoreId) await db.debts.update(debtId, { firestoreId });
-          }
-        }
-      }
-
-      // 2. Reduce product stock in Dexie & sync to Firestore, update soldCount
-      const currentMonth = getCurrentSalesMonth();
-      for (const item of cart) {
-        if (item.product.id) {
+        const currentMonth = getCurrentSalesMonth();
+        for (const item of cart) {
+          if (!item.product.id) continue;
           const newStock = Math.max(0, Math.round((item.product.stock - item.quantity) * 1000) / 1000);
           const newSoldCount = (item.product.soldCount || 0) + item.quantity;
           const currentMonthlyCount = item.product.monthlySalesMonth === currentMonth ? item.product.monthlySoldCount || 0 : 0;
-          const newMonthlySoldCount = currentMonthlyCount + item.quantity;
           await db.products.update(item.product.id, {
             stock: newStock,
             soldCount: newSoldCount,
-            monthlySoldCount: newMonthlySoldCount,
-            monthlySalesMonth: currentMonth
+            monthlySoldCount: currentMonthlyCount + item.quantity,
+            monthlySalesMonth: currentMonth,
+            syncPending: true
           });
-          try {
-            const cloudProductId = item.product.firestoreId
-              || (typeof item.product.id === 'string' && isNaN(Number(item.product.id)) ? item.product.id : null);
-            if (cloudProductId && storeId) {
-              await updateProductStockToFirestore(cloudProductId, storeId, newStock, typeof item.product.id === 'number' ? item.product.id : undefined, item.quantity, currentMonth);
-            } else if (typeof item.product.id === 'number') {
-              await db.products.update(item.product.id, { syncPending: true });
+        }
+
+        if (paymentStatus === 'belum_lunas' && remainingDebt > 0) {
+          const timestamp = Date.now();
+          const note = `Transaksi kasir ${invoiceNumber}`;
+          const giveMutation: DebtMutation = {
+            id: `mut-${timestamp}`,
+            type: 'give',
+            amount: grandTotal,
+            note,
+            timestamp,
+            dateString: new Date(timestamp).toISOString().slice(0, 10)
+          };
+          const payments: DebtPayment[] = paid > 0 ? [{
+            id: `dp-${timestamp}`,
+            amount: paid,
+            timestamp,
+            note: `Pembayaran awal transaksi ${invoiceNumber}`
+          }] : [];
+          const takeMutation: DebtMutation | null = paid > 0 ? {
+            id: `mut-pay-${timestamp}`,
+            type: 'take',
+            amount: paid,
+            note: `Pembayaran awal transaksi ${invoiceNumber}`,
+            timestamp,
+            dateString: new Date(timestamp).toISOString().slice(0, 10)
+          } : null;
+
+          const existingDebt = debts.find(debt =>
+            debt.customerName.trim().toLowerCase() === customerName.toLowerCase()
+          );
+
+          if (existingDebt?.id) {
+            const newTotal = existingDebt.totalAmount + grandTotal;
+            const newPaid = existingDebt.paidAmount + paid;
+            const updatedDebt: Partial<CustomerDebt> = {
+              totalAmount: newTotal,
+              paidAmount: newPaid,
+              remainingAmount: Math.max(0, newTotal - newPaid),
+              status: newTotal - newPaid <= 0 ? 'lunas' : (newPaid > 0 ? 'cicilan' : 'belum_lunas'),
+              description: `${existingDebt.description}, ${note}`,
+              payments: [...(existingDebt.payments || []), ...payments],
+              mutations: [...(existingDebt.mutations || []), giveMutation, ...(takeMutation ? [takeMutation] : [])],
+              updatedAt: timestamp,
+              syncPending: true
+            };
+            await db.debts.update(existingDebt.id, updatedDebt);
+            if (auth.currentUser) {
+              debtCloudSync = () => updateDebtInFirestore(
+                existingDebt.firestoreId || existingDebt.id!, updatedDebt, existingDebt.createdAt
+              );
             }
-          } catch (e) {
-            console.warn('Stock update is pending cloud sync:', e);
+          } else {
+            const newDebt: CustomerDebt = {
+              customerName,
+              description: note,
+              totalAmount: grandTotal,
+              paidAmount: paid,
+              remainingAmount: remainingDebt,
+              status: paid > 0 ? 'cicilan' : 'belum_lunas',
+              debtCategory: 'pelanggan',
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              payments,
+              mutations: [giveMutation, ...(takeMutation ? [takeMutation] : [])],
+              storeId: storeId || undefined,
+              syncPending: true
+            };
+            const debtId = await db.debts.add(newDebt);
+            newDebt.id = debtId;
+            if (auth.currentUser) {
+              debtCloudSync = async () => {
+                const firestoreId = await saveDebtToFirestore(newDebt, storeId || undefined);
+                if (firestoreId) await db.debts.update(debtId, { firestoreId, syncPending: false });
+              };
+            }
           }
         }
-      }
+      });
 
-      // 3. Sync transaction to Firebase Firestore
-      try {
-        await saveTransactionToFirestore(newTransaction, storeId || undefined);
-      } catch (e) {
-        console.warn('Saved transaction offline only:', e);
-      }
-
-      // 4. Trigger receipt modal and callback
+      // Complete the POS interaction immediately after local data is committed.
       onTransactionComplete(newTransaction);
       onRefreshProducts();
-
-      // 5. Reset Cart
       clearCart();
-      db.debts.toArray().then(setDebts).catch(error => console.warn('Gagal memuat ulang daftar bon pelanggan:', error));
+      db.debts.toArray().then(setDebts).catch(console.warn);
+
+      // Firestore runs in the background; IndexedDB remains the source of truth offline.
+      if (auth.currentUser) {
+        void saveTransactionToFirestore(newTransaction, storeId || undefined).catch(error => {
+          console.warn('Saved transaction locally; cloud sync pending:', error);
+        });
+
+        void Promise.all(cart.map(async item => {
+          if (!item.product.id) return;
+          const cloudProductId = item.product.firestoreId
+            || (typeof item.product.id === 'string' && isNaN(Number(item.product.id)) ? item.product.id : null);
+          if (cloudProductId && storeId) {
+            const newStock = Math.max(0, Math.round((item.product.stock - item.quantity) * 1000) / 1000);
+            await updateProductStockToFirestore(
+              cloudProductId,
+              storeId,
+              newStock,
+              typeof item.product.id === 'number' ? item.product.id : undefined,
+              item.quantity,
+              getCurrentSalesMonth()
+            );
+          }
+        })).catch(error => console.warn('Stock cloud sync pending:', error));
+
+        const pendingDebtSync = debtCloudSync as (() => Promise<void>) | null;
+        if (pendingDebtSync) {
+          void pendingDebtSync().catch((error: unknown) => console.warn('Debt cloud sync pending:', error));
+        }
+      }
     } catch (err) {
       console.error('Checkout error:', err);
-      alert('Terjadi kesalahan saat memproses transaksi.');
+      alert('Terjadi kesalahan saat menyimpan transaksi. Periksa penyimpanan perangkat dan coba lagi.');
     } finally {
+      processingRef.current = false;
       setIsProcessing(false);
     }
   };
@@ -665,9 +708,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({
         <div className="flex-1 p-2.5 sm:p-3 overflow-y-auto max-h-[220px] sm:max-h-[280px] min-h-[140px] space-y-1.5 sm:space-y-2 overscroll-contain elegant-scrollbar scroll-smooth">
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-slate-500 py-8">
-              <ShoppingBag className="w-9 h-9 mb-2 opacity-30" />
+              <div className="relative mb-2 flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-400/20 bg-gradient-to-br from-emerald-400/20 via-cyan-400/15 to-amber-300/20 shadow-inner">
+                <ShoppingBag className="w-9 h-9 text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.35)]" />
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.8)]" />
+              </div>
               <p className="text-xs">Keranjang masih kosong</p>
-              <p className="text-[11px] text-slate-600">Klik produk di atas/kiri untuk menambahkan</p>
+              <p className="text-[11px] text-slate-600 mt-1">Klik produk di atas/kiri untuk menambahkan</p>
             </div>
           ) : (
             cart.map((item, idx) => (
@@ -794,14 +840,15 @@ export const PosScreen: React.FC<PosScreenProps> = ({
           {showDiscountInput && (
             <div className="flex flex-col sm:flex-row gap-2 pt-1 pb-1">
               <input
-                type="number"
                 placeholder="Jumlah potongan (Rp)"
                 value={discountAmount || ''}
-                onChange={e => setDiscountAmount(Math.max(0, Number(e.target.value)))}
+                onChange={e => updateDiscountAmount(e.target.value)}
+                onFocus={event => registerMoneyInput(update => updateDiscountAmount(update(String(discountAmountRef.current || ''))), event.currentTarget)}
+                {...moneyInputProps}
                 className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-750 rounded-lg text-xs text-white"
               />
               <button
-                onClick={() => setDiscountAmount(0)}
+                onClick={() => updateDiscountAmount('0')}
                 className="px-2 py-1 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-lg text-[10px]"
               >
                 Reset
@@ -925,13 +972,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                     </span>
                     <input
                       id="pos-initial-payment"
-                      type="number"
                       value={initialPaymentString}
                       onChange={e => {
-                        const val = e.target.value;
-                        setInitialPaymentString(val);
-                        setInitialPayment(Number(val) || 0);
+                        updateInitialPaymentInput(e.target.value);
                       }}
+                      onFocus={event => registerMoneyInput(update => updateInitialPaymentInput(update(initialPaymentStringRef.current)), event.currentTarget)}
+                      {...moneyInputProps}
                       placeholder="0"
                       min="0"
                       max={grandTotal}
@@ -963,13 +1009,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                         Rp
                       </span>
                       <input
-                        type="number"
                         value={initialPaymentString}
                         onChange={e => {
-                          const val = e.target.value;
-                          setInitialPaymentString(val);
-                          setInitialPayment(Number(val) || 0);
+                          updateInitialPaymentInput(e.target.value);
                         }}
+                        onFocus={event => registerMoneyInput(update => updateInitialPaymentInput(update(initialPaymentStringRef.current)), event.currentTarget)}
+                        {...moneyInputProps}
                         placeholder="0"
                         min="0"
                         max={grandTotal}
@@ -984,7 +1029,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                       type="button"
                       onClick={() => {
                         setInitialPayment(grandTotal);
-                        setInitialPaymentString(grandTotal.toString());
+                        updateInitialPaymentInput(grandTotal.toString());
                       }}
                       className="py-1.5 px-1 sm:px-2 bg-slate-800 hover:bg-slate-750 text-[10px] sm:text-[11px] font-semibold text-slate-200 rounded-lg border border-slate-750 text-center transition truncate"
                       title="DP Full (Lunas)"
@@ -996,7 +1041,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                       onClick={() => {
                         const half = Math.round(grandTotal / 2);
                         setInitialPayment(half);
-                        setInitialPaymentString(half.toString());
+                        updateInitialPaymentInput(half.toString());
                       }}
                       className="py-1.5 px-1 sm:px-2 bg-slate-800 hover:bg-slate-750 text-[10px] sm:text-[11px] font-semibold text-slate-200 rounded-lg border border-slate-750 text-center transition truncate font-mono"
                       title="DP 50%"
@@ -1007,7 +1052,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                       type="button"
                       onClick={() => {
                         setInitialPayment(0);
-                        setInitialPaymentString('');
+                        updateInitialPaymentInput('');
                       }}
                       className="py-1.5 px-1 sm:px-2 bg-slate-800 hover:bg-slate-750 text-[10px] sm:text-[11px] font-semibold text-slate-200 rounded-lg border border-slate-750 text-center transition truncate font-mono"
                       title="DP 0 (Bon Penuh)"
@@ -1019,7 +1064,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                       onClick={() => {
                         const val = 20000;
                         setInitialPayment(Math.min(val, grandTotal));
-                        setInitialPaymentString(Math.min(val, grandTotal).toString());
+                        updateInitialPaymentInput(Math.min(val, grandTotal).toString());
                       }}
                       className="py-1.5 px-1 sm:px-2 bg-slate-800 hover:bg-slate-750 text-[10px] sm:text-[11px] font-semibold text-slate-200 rounded-lg border border-slate-750 text-center transition truncate font-mono"
                       title="20.000"
@@ -1052,12 +1097,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({
                         Rp
                       </span>
                       <input
-                        type="number"
                         value={cashInputString}
                         onChange={e => {
-                          setCashInputString(e.target.value);
-                          setCashGiven(Number(e.target.value) || 0);
+                          updateCashInput(e.target.value);
                         }}
+                        onFocus={event => registerMoneyInput(update => updateCashInput(update(cashInputStringRef.current)), event.currentTarget)}
+                        {...moneyInputProps}
                         placeholder={grandTotal.toString()}
                         className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-750 rounded-lg sm:rounded-xl text-xs sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                       />
@@ -1159,6 +1204,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({
           <span>{toastNotification.msg}</span>
         </div>
       )}
+      {moneyKeypad}
     </div>
   );
 };

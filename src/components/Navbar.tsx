@@ -142,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Store className="w-4 h-4 shrink-0" />
+                <Store className="w-5 h-5 p-0.5 rounded-md bg-emerald-500/10 text-emerald-400 shrink-0" />
                 <span className="whitespace-nowrap">Kasir (POS)</span>
               </button>
 
@@ -154,7 +154,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Package className="w-4 h-4 shrink-0" />
+                <Package className="w-5 h-5 p-0.5 rounded-md bg-sky-500/10 text-sky-400 shrink-0" />
                 <span className="hidden lg:inline whitespace-nowrap">Produk & Stok</span>
                 <span className="lg:hidden whitespace-nowrap">Produk</span>
               </button>
@@ -167,7 +167,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Receipt className="w-4 h-4 shrink-0" />
+                <Receipt className="w-5 h-5 p-0.5 rounded-md bg-amber-500/10 text-amber-400 shrink-0" />
                 <span className="whitespace-nowrap">Riwayat</span>
               </button>
 
@@ -180,7 +180,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+                <Wallet className="w-5 h-5 p-0.5 rounded-md bg-teal-500/10 text-teal-400 shrink-0" />
                 <span className="whitespace-nowrap">Pembukuan</span>
               </button>
 
@@ -193,7 +193,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <BarChart3 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <BarChart3 className="w-5 h-5 p-0.5 rounded-md bg-cyan-500/10 text-cyan-400 shrink-0" />
                 <span className="hidden lg:inline whitespace-nowrap">Analytics</span>
                 <span className="lg:hidden whitespace-nowrap">Dashboard</span>
               </button>
@@ -207,7 +207,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Scan className="w-4 h-4 text-emerald-400 shrink-0" />
+                <Scan className="w-5 h-5 p-0.5 rounded-md bg-rose-500/10 text-rose-400 shrink-0" />
                 <span className="hidden lg:inline whitespace-nowrap">StrukScan OCR</span>
                 <span className="lg:hidden whitespace-nowrap">StrukScan</span>
               </button>
@@ -220,7 +220,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : 'text-slate-400 hover:text-white hover:bg-slate-850'
                 }`}
               >
-                <Printer className="w-4 h-4 shrink-0" />
+                <Printer className="w-5 h-5 p-0.5 rounded-md bg-blue-500/10 text-blue-400 shrink-0" />
                 <span className="hidden lg:inline whitespace-nowrap">Uji Printer 58mm</span>
                 <span className="lg:hidden whitespace-nowrap">Printer</span>
               </button>
@@ -590,7 +590,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'pos' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Store className="w-4 h-4" />
+            <Store className="w-5 h-5 p-0.5 rounded-md bg-emerald-500/10 text-emerald-400" />
             Kasir
           </button>
           <button
@@ -599,7 +599,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'products' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Package className="w-4 h-4" />
+            <Package className="w-5 h-5 p-0.5 rounded-md bg-sky-500/10 text-sky-400" />
             Produk
           </button>
           <button
@@ -608,7 +608,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'transactions' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Receipt className="w-4 h-4" />
+            <Receipt className="w-5 h-5 p-0.5 rounded-md bg-amber-500/10 text-amber-400" />
             Riwayat
           </button>
           <button
@@ -617,7 +617,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'pembukuan' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Wallet className="w-4 h-4 text-emerald-400" />
+            <Wallet className="w-5 h-5 p-0.5 rounded-md bg-teal-500/10 text-teal-400" />
             Buku
           </button>
           <button
@@ -626,7 +626,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'dashboard' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <BarChart3 className="w-4 h-4 text-emerald-400" />
+            <BarChart3 className="w-5 h-5 p-0.5 rounded-md bg-cyan-500/10 text-cyan-400" />
             Analytics
           </button>
           <button
@@ -635,7 +635,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'strukscan' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Scan className="w-4 h-4 text-emerald-400" />
+            <Scan className="w-5 h-5 p-0.5 rounded-md bg-rose-500/10 text-rose-400" />
             StrukScan
           </button>
           <button
@@ -644,7 +644,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               activeTab === 'printer' ? 'text-emerald-400 font-bold' : 'text-slate-400'
             }`}
           >
-            <Printer className="w-4 h-4" />
+            <Printer className="w-5 h-5 p-0.5 rounded-md bg-blue-500/10 text-blue-400" />
             Printer
           </button>
         </nav>

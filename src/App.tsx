@@ -346,6 +346,7 @@ export default function App() {
                 onTransactionComplete={handleTransactionComplete}
                 onRefreshProducts={refreshProductsLocal}
                 storeId={storeId}
+                runtimeEnv={runtimeEnv}
               />
             )}
 

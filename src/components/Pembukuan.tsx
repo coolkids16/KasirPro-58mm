@@ -47,6 +47,7 @@ import { printerService } from '../services/printerService';
 import { sounds } from '../utils/audio';
 import { getTimezoneAbbr, getLocalDateString, getLocalYesterdayDateString } from '../utils/timezone';
 import { exportFinancialReportPdf } from '../utils/exportFinancialReport';
+import { useAndroidMoneyKeypad } from '../hooks/useAndroidMoneyKeypad';
 import { 
   auth,
   saveCashFlowToFirestore, 
@@ -367,6 +368,8 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
   const [formStatus, setFormStatus] = useState<'lunas' | 'belum_lunas'>('lunas');
   const [formPaymentMethod, setFormPaymentMethod] = useState<string>('Tunai');
   const [formDate, setFormDate] = useState<string>(() => getLocalDateString());
+  const isAndroidApp = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const { registerInput: registerMoneyInput, keypad: moneyKeypad, inputProps: moneyInputProps } = useAndroidMoneyKeypad(isAndroidApp);
 
   // Helper to parse date string in local timezone
   const parseLocalDateTime = useCallback((dateStr: string): number => {
@@ -1571,17 +1574,22 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
           </button>
 
           <button
-            onClick={() => {
+            onClick={async () => {
               const periodLabel = `Bulan ${new Date().toLocaleString('id-ID', { month: 'long', year: 'numeric' })}`;
-              exportFinancialReportPdf({
-                settings,
-                periodLabel,
-                transactions: posTransactions,
-                cashFlows,
-                products: [],
-                debts,
-                savings
-              });
+              try {
+                await exportFinancialReportPdf({
+                  settings,
+                  periodLabel,
+                  transactions: posTransactions,
+                  cashFlows,
+                  products: [],
+                  debts,
+                  savings
+                });
+                showToast('Laporan PDF berhasil diunduh.');
+              } catch (error: any) {
+                showToast(`Gagal mengunduh PDF: ${error?.message || 'Terjadi kesalahan.'}`);
+              }
             }}
             className="px-3.5 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             title="Ekspor Laporan Keuangan PDF"
@@ -2507,6 +2515,7 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
           onRefresh={loadData}
           settings={settings}
           storeId={storeId}
+          isAndroidApp={isAndroidApp}
           sounds={sounds}
         />
       )}
@@ -2518,6 +2527,7 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
           onRefresh={loadData}
           settings={settings}
           storeId={storeId}
+          isAndroidApp={isAndroidApp}
           sounds={sounds}
         />
       )}
@@ -2560,11 +2570,12 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
                 <div>
                     <label className="block text-slate-400 mb-1 font-medium">Uang Muka / DP yang Dibayar (Rp)</label>
                     <input
-                      type="number"
                       min={0}
                       placeholder="Contoh: 50000 (0 jika belum bayar sama sekali)"
                       value={formDpAmount}
                       onChange={e => setFormDpAmount(e.target.value)}
+                      onFocus={event => registerMoneyInput(update => setFormDpAmount(update), event.currentTarget)}
+                      {...moneyInputProps}
                       className="w-full px-3 py-2 bg-slate-950 border border-amber-500/60 rounded-xl text-amber-400 font-mono font-bold focus:outline-none"
                     />
                     <p className="text-[10px] text-slate-500 mt-0.5">Uang kas masuk hari ini. Sisa otomatis dicatat sebagai bon di Buku Bon.</p>
@@ -2591,10 +2602,11 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
                       <div>
                         <label className="block text-slate-400 mb-1 font-medium">Biaya Modal (Rp)</label>
                         <input
-                          type="number"
                           min={0}
                           value={item.modal || ''}
                           onChange={e => setIncomeItems(prev => prev.map(row => row.id === item.id ? { ...row, modal: Number(e.target.value) || 0 } : row))}
+                          onFocus={event => registerMoneyInput(update => setIncomeItems(prev => prev.map(row => row.id === item.id ? { ...row, modal: Number(update(String(row.modal || ''))) || 0 } : row)), event.currentTarget)}
+                          {...moneyInputProps}
                           className="w-full min-w-0 px-3 py-2 bg-slate-900 border border-slate-750 rounded-xl text-sm text-slate-200 font-mono focus:outline-none"
                         />
                       </div>
@@ -2603,10 +2615,11 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
                           {formStatus === 'belum_lunas' ? 'Harga Jual (Rp)' : 'Pemasukan (Rp)'}
                         </label>
                         <input
-                          type="number"
                           min={0}
                           value={item.pemasukan || ''}
                           onChange={e => setIncomeItems(prev => prev.map(row => row.id === item.id ? { ...row, pemasukan: Number(e.target.value) || 0 } : row))}
+                          onFocus={event => registerMoneyInput(update => setIncomeItems(prev => prev.map(row => row.id === item.id ? { ...row, pemasukan: Number(update(String(row.pemasukan || ''))) || 0 } : row)), event.currentTarget)}
+                          {...moneyInputProps}
                           className="w-full min-w-0 px-3 py-2 bg-slate-900 border border-emerald-500/60 rounded-xl text-sm text-emerald-400 font-mono font-bold focus:outline-none"
                         />
                       </div>
@@ -2653,10 +2666,11 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-bold">Rp</span>
                         <input
                           id="income-cash-received"
-                          type="number"
+                          {...moneyInputProps}
                           min={0}
                           value={cashReceived}
                           onChange={e => setCashReceived(e.target.value)}
+                          onFocus={event => registerMoneyInput(update => setCashReceived(update), event.currentTarget)}
                           placeholder={incomeTotals.pemasukan.toString()}
                           className="w-full pl-8 pr-3 py-2 bg-slate-900 border border-slate-750 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                         />
@@ -2876,12 +2890,13 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
               <div>
                 <label className="block text-slate-400 mb-1 font-medium">Nominal Pengeluaran (Rp)</label>
                 <input
-                  type="number"
                   required
                   min={0}
                   placeholder="Contoh: 500000"
                   value={formAmount}
                   onChange={e => setFormAmount(e.target.value)}
+                  onFocus={event => registerMoneyInput(update => setFormAmount(update), event.currentTarget)}
+                  {...moneyInputProps}
                   className="w-full px-3 py-2.5 bg-slate-950 border border-rose-500/60 rounded-xl text-rose-400 font-mono font-bold text-sm focus:outline-none"
                 />
               </div>
@@ -3100,6 +3115,7 @@ export const Pembukuan: React.FC<PembukuanProps> = ({
           </div>
         </div>
       )}
+      {moneyKeypad}
     </div>
   );
 };
